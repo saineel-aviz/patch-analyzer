@@ -1,0 +1,17 @@
+[project]
+name = "patch-analyzer"
+version = "0.1.0"
+description = "Fabric-aware patch analyzer: parallel multi-device vuln scan, combined propose-only remediations, deterministic blast-radius analysis (Cisco NX-OS + Palo Alto PAN-OS)"
+
+[build]
+python_version = "3.11"
+entry_point = "agents.main_agent:agent"
+
+# Platform credentials: ncp authenticate → ~/.ncp/credentials.toml
+# [platform]
+# url = "https://ncp.example.com"
+# api_key = "your-api-key-here"
+
+[playground]
+show_tools = true
+logs = "INFO"
