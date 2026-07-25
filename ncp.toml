@@ -1,0 +1,16 @@
+[project]
+name = "patch-analyzer"
+version = "0.1.0"
+description = "Fabric-aware patch analyzer: parallel multi-device vuln scan, combined propose-only remediations, deterministic blast-radius analysis (Cisco NX-OS + Palo Alto PAN-OS)"
+
+[build]
+python_version = "3.11"
+entry_point = "agents.main_agent:agent"
+
+[playground]
+show_tools = true
+logs = "INFO"
+
+[platform]
+url = "https://10.4.4.191:9001"
+api_key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzdXBlcmFkbWluIiwic2RrIjp0cnVlLCJleHAiOjE3ODc1MDM0MTN9.vZVC0lCXftImJpmk0lJcONGLAlvi4hL1XVW0R8Xz41M"

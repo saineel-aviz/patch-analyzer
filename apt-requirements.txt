@@ -1,0 +1,4 @@
+# System packages (apt) installed on the NCP agent runtime at deploy time.
+# Required for OpenSSH legacy fallback when Paramiko cannot talk to old NX-OS
+# (ssh-rsa host keys) — matches lab: ssh -o HostKeyAlgorithms=+ssh-rsa ...
+openssh-client
