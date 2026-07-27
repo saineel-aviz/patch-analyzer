@@ -21,13 +21,15 @@ patch-analyzer/
 ├── tools/
 │   ├── fabric_workflow.py # one-shot Cisco+Palo workflow
 │   ├── fabric_scan.py     # parallel fabric scan (internal)
-│   ├── fabric_topology.py # hybrid topology / lab map
-│   ├── fabric_model.py
+│   ├── fabric_model.py    # graph types, helpers, topology
 │   ├── blast_radius.py    # deterministic blast-radius (internal)
 │   ├── feeds.py           # TTL-cached live feeds
 │   ├── patch_engine.py
 │   ├── device_tools.py
+│   ├── ssh_device.py      # SSH + lab credentials
 │   └── ...
+├── tests/
+│   └── smoke_test_tools.py
 ├── ncp.toml
 └── requirements.txt
 ```
@@ -58,14 +60,13 @@ ncp playground --agent patch-analyzer
 - `CISCO_CLIENT_ID` / `CISCO_CLIENT_SECRET` — Cisco openVuln (else NVD fallback)
 - `FEED_CACHE_TTL_SEC` — feed cache TTL (default 900)
 - `FABRIC_SCAN_WORKERS` — parallel SSH workers (default 6)
-- `NETBOX_URL` / `NETBOX_TOKEN` — optional; when set, empty-arg fabric resolve loads devices via NetBox REST (include primary_ip)
-- `NETBOX_SSL_VERIFY` — set `false` to skip TLS verify for lab NetBox
-- Lab SSH passwords via `tools/lab_credentials.py`
+- Lab SSH passwords via `tools/ssh_device.py`
+- NetBox inventory via the **netbox** connector (`netbox_get_objects` → stage)
 
 ## Notes
 
 - Propose-only — nothing is applied to devices
-- Fabric resolve is **NetBox-only** (staged MCP results or REST) — no lab-default IP fallback
+- Fabric resolve is **NetBox connector-only** (staged MCP results) — no static lab fabric map
 - Devices without `primary_ip` / management IP are listed in `resolve.skipped_no_ip` and are not scanned
 - Unreachable hosts are listed; remaining fabric still gets propose + blast analysis
 - Blast section is always required in fabric replies (empty → "No conflicts detected")

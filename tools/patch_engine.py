@@ -3,11 +3,18 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from typing import Any
 
 from . import feeds
-from . import mitigation_store
+
+try:
+    from pkg_path import tool
+except ImportError:  # pragma: no cover
+
+    def tool(fn):  # type: ignore[misc]
+        return fn
 
 
 def normalize_vendor(vendor: str | None) -> str:
@@ -858,7 +865,7 @@ def propose_action(
     finding: dict[str, Any],
     readiness: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Propose remediation or interim mitigation (recorded; not applied)."""
+    """Propose remediation or interim mitigation (not applied)."""
     ct = finding.get("config_triage") or {}
     feature_enabled = ct.get("feature_enabled")
     config_priority = finding.get("config_priority") or config_priority_label(finding)
@@ -885,21 +892,6 @@ def propose_action(
         proposal = finding.get("proposed_actions")
         rationale = "Standard remediation proposal."
 
-    entry = mitigation_store.add_mitigation(
-        {
-            "hostname": finding.get("hostname"),
-            "finding_id": finding.get("finding_id"),
-            "cve": finding.get("cve"),
-            "mode": mode,
-            "proposal": proposal,
-            "status": "proposed",
-            "readiness_status": status,
-            "epss": finding.get("epss"),
-            "in_kev": finding.get("in_kev"),
-            "config_priority": config_priority,
-            "triage_display_line": finding.get("triage_display_line"),
-        }
-    )
     return {
         "mode": mode,
         "hostname": finding.get("hostname"),
@@ -915,15 +907,13 @@ def propose_action(
         "target_versions": finding.get("fixed_versions"),
         "requires_hitl": False,
         "applied": False,
-        "mitigation_register_id": entry["id"],
         "message": (
-            "Proposal recorded in mitigation register (proposed only — not applied). "
-            "This agent does not push config to devices."
+            "Proposal only — not applied. This agent does not push config to devices."
         ),
     }
 
 
-def propose_for_triaged_findings(
+def propose_triaged_batch(
     findings: list[dict[str, Any]],
     readiness: dict[str, Any] | None = None,
     *,
@@ -938,6 +928,53 @@ def propose_for_triaged_findings(
         "proposals": proposals,
         "skipped_count": max(0, len(ranked) - len(proposals)),
     }
+
+
+def _parse_obj(value: Any, label: str) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    parsed = json.loads(str(value))
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{label} must be a JSON object")
+    return parsed
+
+
+def _parse_finding_list(value: Any, label: str) -> list[dict[str, Any]]:
+    if isinstance(value, list):
+        items = value
+    else:
+        parsed = json.loads(str(value))
+        if isinstance(parsed, dict) and "open_findings_triaged" in parsed:
+            items = parsed.get("open_findings_triaged") or []
+        elif isinstance(parsed, dict) and "findings" in parsed:
+            items = parsed.get("findings") or []
+        elif isinstance(parsed, list):
+            items = parsed
+        else:
+            raise ValueError(
+                f"{label} must be a JSON array of findings or object with open_findings_triaged"
+            )
+    if not isinstance(items, list):
+        raise ValueError(f"{label} must be a JSON array")
+    return [i for i in items if isinstance(i, dict)]
+
+
+@tool
+def propose_for_triaged_findings(
+    triaged_findings_json: str,
+    readiness_json: str = "",
+    max_proposals: int = 5,
+) -> dict[str, Any]:
+    """Propose mitigations for findings already triaged by a vendor agent.
+
+    Pass open_findings_triaged or findings_table JSON from live_assess_and_triage*.
+    Does not re-fetch feeds or SSH. Respects config_priority (elevated vs reduced).
+    """
+    findings = _parse_finding_list(triaged_findings_json, "triaged_findings_json")
+    readiness = (
+        _parse_obj(readiness_json, "readiness_json") if str(readiness_json).strip() else None
+    )
+    return propose_triaged_batch(findings, readiness, max_proposals=int(max_proposals))
 
 
 def propose_for_fabric_findings(
@@ -976,7 +1013,7 @@ def propose_for_fabric_findings(
             else {},
         }
         readiness = assess_readiness_from_inventory(device_inv)
-        batch = propose_for_triaged_findings(
+        batch = propose_triaged_batch(
             list(row.get("open_findings_triaged") or []),
             readiness,
             max_proposals=int(max_proposals_per_device),

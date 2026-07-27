@@ -6,33 +6,14 @@ import os as _os
 import sys as _sys
 from typing import Any, Callable
 
-_PKG_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-for _name in [
-    m
-    for m in list(_sys.modules)
-    if m in ("tools", "agents", "agent_tools")
-    or m.startswith(("tools.", "agents.", "agent_tools."))
-]:
-    _mod = _sys.modules.get(_name)
-    _f = getattr(_mod, "__file__", None)
-    if _name in ("agents", "tools") and _mod is not None and getattr(_mod, "__path__", None):
-        _paths = [str(p) for p in _mod.__path__]
-        if any(_os.path.abspath(p).startswith(_PKG_ROOT) for p in _paths):
-            continue
-    if not _f or not _os.path.abspath(_f).startswith(_PKG_ROOT):
-        del _sys.modules[_name]
-if _PKG_ROOT not in _sys.path:
-    _sys.path.insert(0, _PKG_ROOT)
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from pkg_path import ensure_package, tool  # noqa: E402
 
-try:
-    from ncp import tool
-except ImportError:  # pragma: no cover
+ensure_package(__file__)
 
-    def tool(fn):  # type: ignore[misc]
-        return fn
-
-
-from tools import lab_credentials, mitigation_store, patch_engine, ssh_device  # noqa: E402
+from tools import patch_engine, ssh_device  # noqa: E402
 
 _HOST_PASSWORD_CACHE: dict[str, str] = {}
 
@@ -43,7 +24,7 @@ def _creds(
     password: str = "",
     vendor: str = "",
 ) -> dict[str, Any]:
-    resolved = lab_credentials.resolve_ssh_credentials(
+    resolved = ssh_device.resolve_ssh_credentials(
         host,
         username=username or None,
         password=password or None,
@@ -103,7 +84,7 @@ def fetch_live_device_state(
     Never print passwords.
     """
     if key_filename:
-        user = (username or "").strip() or lab_credentials.DEFAULT_USERNAME
+        user = (username or "").strip() or ssh_device.DEFAULT_USERNAME
         result = ssh_device.fetch_live_device_state(
             host=host,
             username=user,
@@ -144,7 +125,7 @@ def fetch_live_panos_state(
     Never print passwords.
     """
     if key_filename:
-        user = (username or "").strip() or lab_credentials.DEFAULT_USERNAME
+        user = (username or "").strip() or ssh_device.DEFAULT_USERNAME
         result = ssh_device.fetch_panos_live_state(
             host=host,
             username=user,
@@ -258,7 +239,7 @@ def _live_assess(
         "ranking": "config elevated → KEV → EPSS → CVSS → config reduced last",
         "handoff_note": (
             "Pass findings_table + open_findings_triaged to vuln_mitigation_agent for "
-            "readiness + propose only — do not re-run detect_device_findings."
+            "readiness + propose only — do not re-run detection."
         ),
         "note": (
             "Passwords are never included. Show Config priority column. Quote "
@@ -319,10 +300,3 @@ def live_assess_and_triage_panos(
         use_live_feeds=use_live_feeds,
         fetch_fn=ssh_device.fetch_panos_live_state,
     )
-
-
-@tool
-def list_mitigation_register(hostname: str = "") -> dict[str, Any]:
-    """List proposed interim mitigations / remediations tracked by this agent."""
-    rows = mitigation_store.list_mitigations(hostname or None)
-    return {"count": len(rows), "mitigations": rows}

@@ -37,6 +37,69 @@ class DeviceAccessError(RuntimeError):
     """Raised when SSH/device operations fail."""
 
 
+# --- Lab SSH credentials (NetBox supplies management IP) ---
+
+DEFAULT_USERNAME = "admin"
+CISCO_PASSWORD_CANDIDATES: list[str] = ["Aviz@123", "aviz@123"]
+PALO_PASSWORD_CANDIDATES: list[str] = ["StrongAviz@123"]
+LAB_PASSWORD_CANDIDATES: list[str] = list(CISCO_PASSWORD_CANDIDATES)
+
+
+def normalize_host(host: str | None) -> str:
+    if not host:
+        return ""
+    text = str(host).strip()
+    if "/" in text:
+        text = text.split("/", 1)[0]
+    m = re.search(r"(\d{1,3}(?:\.\d{1,3}){3})", text)
+    if m:
+        return m.group(1)
+    return text
+
+
+def resolve_ssh_credentials(
+    host: str,
+    *,
+    username: str | None = None,
+    password: str | None = None,
+    vendor: str | None = None,
+) -> dict[str, Any]:
+    """Resolve SSH username and password candidates for a management host.
+
+    vendor: ``cisco`` / ``paloalto`` / ``panos`` selects lab password set.
+    Explicit password wins. Never print passwords in chat.
+    """
+    host_n = normalize_host(host)
+    user = (username or "").strip() or DEFAULT_USERNAME
+    explicit = (password or "").strip()
+    if explicit:
+        return {
+            "host": host_n or host,
+            "username": user,
+            "password": explicit,
+            "password_candidates": [explicit],
+            "credential_source": "explicit",
+            "vendor": (vendor or "").strip().lower() or None,
+        }
+
+    v = (vendor or "").strip().lower().replace(" ", "")
+    if any(x in v for x in ("palo", "panos", "pan-os")):
+        candidates = list(PALO_PASSWORD_CANDIDATES)
+        source = "palo_lab_password"
+    else:
+        candidates = list(CISCO_PASSWORD_CANDIDATES)
+        source = "cisco_lab_password_candidates"
+
+    return {
+        "host": host_n or host,
+        "username": user,
+        "password": None,
+        "password_candidates": candidates,
+        "credential_source": source,
+        "vendor": v or None,
+    }
+
+
 # host -> "paramiko" | "openssh"
 _HOST_MODE_CACHE: dict[str, str] = {}
 

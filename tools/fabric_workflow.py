@@ -2,123 +2,35 @@
 
 from __future__ import annotations
 
-import json
 import os as _os
 import re
 import sys as _sys
 from typing import Any
 
-_PKG_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-for _name in [
-    m
-    for m in list(_sys.modules)
-    if m in ("tools", "agents", "agent_tools")
-    or m.startswith(("tools.", "agents.", "agent_tools."))
-]:
-    _mod = _sys.modules.get(_name)
-    _f = getattr(_mod, "__file__", None)
-    if _name in ("agents", "tools") and _mod is not None and getattr(_mod, "__path__", None):
-        _paths = [str(p) for p in _mod.__path__]
-        if any(_os.path.abspath(p).startswith(_PKG_ROOT) for p in _paths):
-            continue
-    if not _f or not _os.path.abspath(_f).startswith(_PKG_ROOT):
-        del _sys.modules[_name]
-if _PKG_ROOT not in _sys.path:
-    _sys.path.insert(0, _PKG_ROOT)
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from pkg_path import ensure_package, tool  # noqa: E402
 
-try:
-    from ncp import tool
-except ImportError:  # pragma: no cover
-
-    def tool(fn):  # type: ignore[misc]
-        return fn
-
+ensure_package(__file__)
 
 from tools.apply_sequence import build_apply_sequence  # noqa: E402
 from tools.blast_radius import analyze_blast_radius  # noqa: E402
-from tools.fabric_scan import _coerce_bool, _coerce_int, scan_fabric_devices  # noqa: E402
-from tools.fabric_topology import build_fabric_graph  # noqa: E402
-from tools.inventory_tools import normalize_device_record  # noqa: E402
-from tools.netbox_client import (  # noqa: E402
-    fetch_cisco_palo_devices_from_api,
-    netbox_env_configured,
+from tools.fabric_model import (  # noqa: E402
+    build_fabric_graph,
+    coerce_bool,
+    coerce_int,
+    is_cisco_nexus,
+    is_palo,
+    infer_fabric_role,
+    parse_json,
 )
+from tools.fabric_scan import scan_fabric_devices  # noqa: E402
+from tools.inventory_tools import normalize_device_record  # noqa: E402
 from tools.patch_engine import propose_for_fabric_findings  # noqa: E402
 
 # Staged NetBox rows for the next fabric run (filled by stage_netbox_fabric_devices).
 _STAGED_NETBOX_DEVICES: list[dict[str, Any]] = []
-
-
-def _parse_json(value: Any) -> Any:
-    if isinstance(value, (dict, list)):
-        return value
-    if value is None or str(value).strip() == "":
-        return None
-    return json.loads(str(value))
-
-
-def _is_cisco_nexus(device: dict[str, Any]) -> bool:
-    blob = " ".join(
-        str(x or "")
-        for x in (
-            device.get("hostname"),
-            device.get("name"),
-            device.get("vendor"),
-            device.get("manufacturer"),
-            device.get("platform"),
-            device.get("device_type"),
-            device.get("nos"),
-        )
-    ).lower()
-    if any(
-        x in blob
-        for x in (
-            "palo",
-            "pan-os",
-            "panos",
-            "dell",
-            "forti",
-            "sonic",
-            "versa",
-            "vedge",
-            "catalyst",
-            "ciscocat",
-            "ios-xe",
-            "ios xe",
-        )
-    ):
-        return False
-    if any(x in blob for x in ("nexus", "nx-os", "nxos", "n9k", "n3k", "cisconx")):
-        return True
-    # Cisco leaf/spine without Catalyst markers
-    return "cisco" in blob and ("leaf" in blob or "spine" in blob)
-
-
-def _is_palo(device: dict[str, Any]) -> bool:
-    blob = " ".join(
-        str(x or "")
-        for x in (
-            device.get("hostname"),
-            device.get("name"),
-            device.get("vendor"),
-            device.get("manufacturer"),
-            device.get("platform"),
-            device.get("device_type"),
-            device.get("nos"),
-        )
-    ).lower()
-    return "palo" in blob or "pan-os" in blob or "panos" in blob or "pa-850" in blob
-
-
-def _role_for(device: dict[str, Any]) -> str:
-    name = str(device.get("hostname") or device.get("name") or "").lower()
-    if _is_palo(device):
-        return "edge_fw"
-    if "spine" in name:
-        return "spine"
-    if "leaf" in name:
-        return "leaf"
-    return str(device.get("role") or "unknown")
 
 
 def _extract_devices_list(parsed: Any) -> list[dict[str, Any]]:
@@ -178,7 +90,7 @@ def filter_cisco_palo_devices(devices: list[dict[str, Any]]) -> list[dict[str, A
             rec = normalize_device_record(raw)
 
         name = str(raw.get("name") or rec.get("hostname") or "")
-        if not (_is_cisco_nexus(rec) or _is_palo(rec) or _is_cisco_nexus(raw) or _is_palo(raw)):
+        if not (is_cisco_nexus(rec) or is_palo(rec) or is_cisco_nexus(raw) or is_palo(raw)):
             mfr = ""
             dt = raw.get("device_type") if isinstance(raw.get("device_type"), dict) else {}
             m = dt.get("manufacturer") if isinstance(dt, dict) else {}
@@ -187,7 +99,7 @@ def filter_cisco_palo_devices(devices: list[dict[str, Any]]) -> list[dict[str, A
             if not mfr and isinstance(raw.get("manufacturer"), dict):
                 mfr = str(raw["manufacturer"].get("name") or "")
             probe = {**rec, "vendor": rec.get("vendor") or mfr, "hostname": name}
-            if not (_is_cisco_nexus(probe) or _is_palo(probe)):
+            if not (is_cisco_nexus(probe) or is_palo(probe)):
                 reason = "not_cisco_nexus_or_palo"
                 blob = " ".join(
                     str(x or "")
@@ -208,14 +120,14 @@ def filter_cisco_palo_devices(devices: list[dict[str, Any]]) -> list[dict[str, A
             continue
         vendor = (
             "paloalto"
-            if _is_palo(rec) or _is_palo({"hostname": hostname, "vendor": rec.get("vendor")})
+            if is_palo(rec) or is_palo({"hostname": hostname, "vendor": rec.get("vendor")})
             else "cisco"
         )
         out.append(
             {
                 "hostname": hostname,
                 "vendor": vendor,
-                "role": _role_for({**rec, "hostname": hostname, "vendor": vendor}),
+                "role": infer_fabric_role({**rec, "hostname": hostname, "vendor": vendor}),
                 "management_ip": ip,
                 "host": ip,
                 "nos": rec.get("nos") or ("panos" if vendor == "paloalto" else "nxos"),
@@ -254,8 +166,7 @@ def resolve_cisco_palo_fabric_devices_impl(
 
     Priority:
       1) explicit netbox_devices_json
-      2) staged devices from stage_netbox_fabric_devices
-      3) NetBox REST (NETBOX_URL + NETBOX_TOKEN)
+      2) staged devices from stage_netbox_fabric_devices (netbox connector)
 
     No lab-default or invented IP fallback. Devices without primary_ip /
     management_ip are listed in skipped_no_ip.
@@ -263,9 +174,8 @@ def resolve_cisco_palo_fabric_devices_impl(
     global _STAGED_NETBOX_DEVICES
     source = "netbox_filtered"
     devices: list[dict[str, Any]] = []
-    api_note = ""
 
-    parsed = _parse_json(netbox_devices_json) if str(netbox_devices_json or "").strip() else None
+    parsed = parse_json(netbox_devices_json) if str(netbox_devices_json or "").strip() else None
     devices = _extract_devices_list(parsed)
 
     if not devices and consume_staged and _STAGED_NETBOX_DEVICES:
@@ -273,22 +183,11 @@ def resolve_cisco_palo_fabric_devices_impl(
         _STAGED_NETBOX_DEVICES = []
         source = "netbox_staged"
 
-    if not devices and netbox_env_configured():
-        api = fetch_cisco_palo_devices_from_api()
-        if api.get("ok"):
-            devices = list(api.get("devices") or [])
-            source = "netbox_api"
-            api_note = f"Loaded {len(devices)} devices via NetBox REST."
-        else:
-            api_note = str(api.get("error") or "NetBox API fetch failed")
-
     filtered = filter_cisco_palo_devices(devices) if devices else []
     skipped, skipped_nf = _filter_skip_lists()
 
     if filtered:
         note_parts = ["Filtered to Cisco Nexus + Palo Alto with management IPs."]
-        if api_note and source == "netbox_api":
-            note_parts.insert(0, api_note)
         if skipped:
             names = [s.get("hostname") for s in skipped]
             note_parts.append(
@@ -323,8 +222,6 @@ def resolve_cisco_palo_fabric_devices_impl(
             f" Excluded non-Nexus/non-Palo: "
             f"{[s.get('hostname') for s in skipped_nf]}."
         )
-    if api_note and source != "netbox_api":
-        err += f" API: {api_note}"
     return {
         "ok": False,
         "source": source if devices else "empty",
@@ -354,9 +251,9 @@ def stage_netbox_fabric_devices(
         replace: If true, clear prior staged devices before adding.
     """
     global _STAGED_NETBOX_DEVICES
-    if _coerce_bool(replace, default=False):
+    if coerce_bool(replace, default=False):
         _STAGED_NETBOX_DEVICES = []
-    parsed = _parse_json(netbox_devices_json) if str(netbox_devices_json or "").strip() else None
+    parsed = parse_json(netbox_devices_json) if str(netbox_devices_json or "").strip() else None
     added = _extract_devices_list(parsed)
     _STAGED_NETBOX_DEVICES.extend(added)
     preview = filter_cisco_palo_devices(list(_STAGED_NETBOX_DEVICES))
@@ -406,19 +303,6 @@ def stage_netbox_fabric_devices(
         "warnings": warnings,
         "next_step": next_step,
     }
-
-
-@tool
-def resolve_cisco_palo_fabric_devices(netbox_devices_json: str = "") -> dict[str, Any]:
-    """Build Cisco Nexus + Palo Alto fabric device list with management IPs.
-
-    Prefers NetBox input / staged devices / NETBOX_URL API.
-    Devices without NetBox primary_ip are listed in skipped_no_ip — never invents IPs.
-    """
-    return resolve_cisco_palo_fabric_devices_impl(
-        netbox_devices_json,
-        consume_staged=True,
-    )
 
 
 def _how_to_fix(proposal: dict[str, Any]) -> str:
@@ -490,9 +374,9 @@ def _run_cisco_palo_fabric_vuln_workflow_impl(
     max_workers: Any = 4,
 ) -> dict[str, Any]:
     """Core one-shot workflow (plain function for nesting / tests)."""
-    live = _coerce_bool(use_live_feeds, default=True)
-    workers = _coerce_int(max_workers, default=4)
-    max_props = _coerce_int(max_proposals_per_device, default=3)
+    live = coerce_bool(use_live_feeds, default=True)
+    workers = coerce_int(max_workers, default=4)
+    max_props = coerce_int(max_proposals_per_device, default=3)
 
     resolved = resolve_cisco_palo_fabric_devices_impl(
         netbox_devices_json or "",
@@ -500,7 +384,7 @@ def _run_cisco_palo_fabric_vuln_workflow_impl(
     )
     devices = list(resolved.get("devices") or [])
     if str(devices_json or "").strip():
-        explicit_raw = _extract_devices_list(_parse_json(devices_json))
+        explicit_raw = _extract_devices_list(parse_json(devices_json))
         explicit = filter_cisco_palo_devices(explicit_raw)
         if explicit:
             devices = explicit
@@ -681,11 +565,11 @@ def run_cisco_palo_fabric_vuln_workflow(
     Prefer this for playground prompts like:
     "run vuln workflow on all Cisco Nexus and Palo Alto devices"
 
-    Device resolve order: netbox_devices_json → staged NetBox (stage_netbox_fabric_devices)
-    → NETBOX_URL/NETBOX_TOKEN API. No lab-default IP fallback — missing primary_ip
-    is reported in resolve.skipped_no_ip.
+    Device resolve order: netbox_devices_json → staged NetBox from the netbox
+    connector (stage_netbox_fabric_devices). No lab-default IP fallback — missing
+    primary_ip is reported in resolve.skipped_no_ip.
 
-    Runs: resolve devices → parallel scan_fabric → propose_for_fabric → blast_radius.
+    Runs: resolve devices → parallel scan → propose_for_fabric → blast_radius.
     Returns a compact report payload ready to paste into the mandatory fabric sections.
     Continues when some hosts are unreachable (fail-soft).
 

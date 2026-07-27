@@ -12,5 +12,5 @@ show_tools = true
 logs = "INFO"
 
 [platform]
-url = "https://10.4.4.191:9001"
-api_key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzdXBlcmFkbWluIiwic2RrIjp0cnVlLCJleHAiOjE3ODc1MDM0MTN9.vZVC0lCXftImJpmk0lJcONGLAlvi4hL1XVW0R8Xz41M"
+url = "https://10.20.1.243:9001"
+api_key = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzdXBlcmFkbWluIiwic2RrIjp0cnVlLCJleHAiOjE3ODc2MTc1MDh9.11ByXMETFILTjUeNjgrLJVp-BiNCCmzNE5WG2kG_8hQ"

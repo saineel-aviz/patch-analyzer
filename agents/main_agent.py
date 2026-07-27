@@ -5,23 +5,12 @@ from __future__ import annotations
 import os as _os
 import sys as _sys
 
-_PKG_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-for _name in [
-    m
-    for m in list(_sys.modules)
-    if m in ("tools", "agents", "agent_tools")
-    or m.startswith(("tools.", "agents.", "agent_tools."))
-]:
-    _mod = _sys.modules.get(_name)
-    _f = getattr(_mod, "__file__", None)
-    if _name in ("agents", "tools") and _mod is not None and getattr(_mod, "__path__", None):
-        _paths = [str(p) for p in _mod.__path__]
-        if any(_os.path.abspath(p).startswith(_PKG_ROOT) for p in _paths):
-            continue
-    if not _f or not _os.path.abspath(_f).startswith(_PKG_ROOT):
-        del _sys.modules[_name]
-if _PKG_ROOT not in _sys.path:
-    _sys.path.insert(0, _PKG_ROOT)
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from pkg_path import ensure_package  # noqa: E402
+
+ensure_package(__file__)
 
 from ncp import Agent, AgentTool, LLMConfig
 
@@ -111,7 +100,7 @@ Hard bans for fabric prompts:
 - Do **NOT** call run_cisco_palo_fabric_vuln_workflow after staging only the first page
   when NetBox count/next shows more devices.
 - Do **NOT** call run_cisco_palo_fabric_vuln_workflow before staging NetBox devices
-  (unless NETBOX_URL/TOKEN API is known to be configured on the runtime).
+  via the netbox connector.
 - Do **NOT** call vuln_mitigation_agent (one-shot already proposes + blast).
 - Do **NOT** invent device IPs or substitute lab Switch3048 / 10.20.11.x hosts.
 - Do **NOT** invent blast-radius rows or apply-sequence steps.

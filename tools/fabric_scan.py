@@ -3,75 +3,28 @@
 from __future__ import annotations
 
 import copy
-import json
 import os as _os
 import sys as _sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
-_PKG_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-for _name in [
-    m
-    for m in list(_sys.modules)
-    if m in ("tools", "agents", "agent_tools")
-    or m.startswith(("tools.", "agents.", "agent_tools."))
-]:
-    _mod = _sys.modules.get(_name)
-    _f = getattr(_mod, "__file__", None)
-    if _name in ("agents", "tools") and _mod is not None and getattr(_mod, "__path__", None):
-        _paths = [str(p) for p in _mod.__path__]
-        if any(_os.path.abspath(p).startswith(_PKG_ROOT) for p in _paths):
-            continue
-    if not _f or not _os.path.abspath(_f).startswith(_PKG_ROOT):
-        del _sys.modules[_name]
-if _PKG_ROOT not in _sys.path:
-    _sys.path.insert(0, _PKG_ROOT)
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from pkg_path import ensure_package  # noqa: E402
 
-try:
-    from ncp import tool
-except ImportError:  # pragma: no cover
-
-    def tool(fn):  # type: ignore[misc]
-        return fn
-
+ensure_package(__file__)
 
 from tools import patch_engine, ssh_device  # noqa: E402
 from tools.device_tools import _creds, _ssh_with_password_fallback  # noqa: E402
-from tools.fabric_model import device_key, graph_to_dict  # noqa: E402
-from tools.fabric_topology import (  # noqa: E402
+from tools.fabric_model import (  # noqa: E402
+    device_key,
     enrich_graph_from_config,
+    graph_to_dict,
     mark_node_reachable,
-    resolve_scan_targets,
 )
 
 _DEFAULT_WORKERS = int(_os.environ.get("FABRIC_SCAN_WORKERS") or 6)
-
-
-def _coerce_bool(value: Any, *, default: bool = True) -> bool:
-    """NCP/LLM often passes '' for omitted bools — treat empty as default (True for feeds)."""
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, (int, float)):
-        return bool(value)
-    text = str(value).strip().lower()
-    if text in ("", "default", "none", "null"):
-        return default
-    if text in ("1", "true", "yes", "y", "on"):
-        return True
-    if text in ("0", "false", "no", "n", "off"):
-        return False
-    return default
-
-
-def _coerce_int(value: Any, *, default: int) -> int:
-    if value is None or str(value).strip() == "":
-        return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
 
 
 def _vendor_of(device: dict[str, Any]) -> str:
@@ -365,45 +318,3 @@ def scan_fabric_devices(
             "analyze_fabric_blast_radius(fabric_graph, proposals)."
         ),
     }
-
-
-@tool
-def scan_fabric(
-    devices_json: str = "",
-    fabric_id: str = "lab-fabric",
-    use_live_feeds: bool = True,
-    max_workers: int = 6,
-) -> dict[str, Any]:
-    """Scan an entire fabric in parallel (SSH + detect + triage).
-
-    Fail-soft: unreachable hosts are recorded; others continue.
-    Prefer passing NetBox-normalized devices_json with management_ip.
-    If devices_json is empty, uses static lab fabric map (IPs may be missing).
-    """
-    resolved = resolve_scan_targets(devices_json, fabric_id=fabric_id or "lab-fabric")
-    devices = resolved.get("devices") or []
-    if isinstance(devices_json, str) and devices_json.strip():
-        try:
-            parsed = json.loads(devices_json)
-            if isinstance(parsed, list):
-                devices = [d for d in parsed if isinstance(d, dict)] or devices
-        except json.JSONDecodeError:
-            pass
-
-    result = scan_fabric_devices(
-        devices,
-        fabric_graph=resolved.get("fabric_graph"),
-        fabric_id=str(resolved.get("fabric_id") or fabric_id or "lab-fabric"),
-        use_live_feeds=_coerce_bool(use_live_feeds, default=True),
-        max_workers=_coerce_int(max_workers, default=_DEFAULT_WORKERS),
-    )
-    result["resolve_source"] = resolved.get("source")
-    if resolved.get("note"):
-        result["resolve_note"] = resolved["note"]
-    return result
-
-
-@tool
-def describe_lab_fabric(fabric_id: str = "lab-fabric") -> dict[str, Any]:
-    """Return the static lab fabric membership and topology (no SSH)."""
-    return resolve_scan_targets("", fabric_id=fabric_id or "lab-fabric")

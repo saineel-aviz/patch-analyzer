@@ -2,37 +2,18 @@
 
 from __future__ import annotations
 
-import json
-import os as _os
 import re
-import sys as _sys
 from typing import Any
 
-_PKG_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-for _name in [
-    m
-    for m in list(_sys.modules)
-    if m in ("tools", "agents", "agent_tools")
-    or m.startswith(("tools.", "agents.", "agent_tools."))
-]:
-    _mod = _sys.modules.get(_name)
-    _f = getattr(_mod, "__file__", None)
-    if _name in ("agents", "tools") and _mod is not None and getattr(_mod, "__path__", None):
-        _paths = [str(p) for p in _mod.__path__]
-        if any(_os.path.abspath(p).startswith(_PKG_ROOT) for p in _paths):
-            continue
-    if not _f or not _os.path.abspath(_f).startswith(_PKG_ROOT):
-        del _sys.modules[_name]
-if _PKG_ROOT not in _sys.path:
-    _sys.path.insert(0, _PKG_ROOT)
+import os as _os
+import sys as _sys
 
-try:
-    from ncp import tool
-except ImportError:  # pragma: no cover
+_ROOT = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
+if _ROOT not in _sys.path:
+    _sys.path.insert(0, _ROOT)
+from pkg_path import ensure_package  # noqa: E402
 
-    def tool(fn):  # type: ignore[misc]
-        return fn
-
+ensure_package(__file__)
 
 from tools.fabric_model import (  # noqa: E402
     REL_FIREWALL_PATH,
@@ -43,6 +24,7 @@ from tools.fabric_model import (  # noqa: E402
     ROLE_EDGE_FW,
     ROLE_LEAF,
     ROLE_SPINE,
+    parse_json,
 )
 
 IMPACT_REBOOT = "reboot_or_upgrade"
@@ -52,13 +34,6 @@ IMPACT_UNKNOWN = "unknown"
 
 _DISABLE_RE = re.compile(r"\b(disable|no feature|shut\b|remove\b|restrict\b)\b", re.I)
 _UPGRADE_RE = re.compile(r"\b(upgrade|reboot|reload|issu)\b", re.I)
-
-
-def _parse_json(value: Any, label: str) -> Any:
-    if isinstance(value, (dict, list)):
-        return value
-    parsed = json.loads(str(value))
-    return parsed
 
 
 def _proposal_blob(proposal: dict[str, Any]) -> str:
@@ -408,7 +383,6 @@ def _cross_proposal_conflicts(
             ]
             extra.append(
                 {
-                    "mitigation_register_id": src_item.get("mitigation_register_id"),
                     "cve": src_item.get("cve"),
                     "source_device": a,
                     "mode": src_item.get("mode"),
@@ -445,7 +419,6 @@ def _cross_proposal_conflicts(
         fw_name = str(by_host[fw][0].get("hostname") or fw)
         extra.append(
             {
-                "mitigation_register_id": leaf_item.get("mitigation_register_id"),
                 "cve": leaf_item.get("cve"),
                 "source_device": leaf_name,
                 "mode": leaf_item.get("mode"),
@@ -505,7 +478,6 @@ def analyze_blast_radius(
             )
             conflicts.append(
                 {
-                    "mitigation_register_id": p.get("mitigation_register_id"),
                     "cve": p.get("cve"),
                     "source_device": source,
                     "mode": p.get("mode"),
@@ -584,7 +556,6 @@ def analyze_blast_radius(
         if breaks:
             conflicts.append(
                 {
-                    "mitigation_register_id": p.get("mitigation_register_id"),
                     "cve": p.get("cve"),
                     "source_device": source,
                     "mode": p.get("mode"),
@@ -686,17 +657,16 @@ def analyze_blast_radius(
     }
 
 
-@tool
 def analyze_fabric_blast_radius(
     fabric_graph_json: str,
     proposals_json: str,
 ) -> dict[str, Any]:
     """Analyze whether proposed mitigations would break other fabric devices.
 
-    Returns conflicts: mitigation on source_device → breaks target_device (relation + reason).
+    JSON-string wrapper around analyze_blast_radius (for tests / programmatic use).
     """
-    graph = _parse_json(fabric_graph_json, "fabric_graph_json")
-    props = _parse_json(proposals_json, "proposals_json")
+    graph = parse_json(fabric_graph_json, "fabric_graph_json")
+    props = parse_json(proposals_json, "proposals_json")
     if isinstance(graph, dict) and "fabric_graph" in graph:
         graph = graph.get("fabric_graph") or graph
     if not isinstance(graph, dict):
@@ -704,7 +674,6 @@ def analyze_fabric_blast_radius(
     if isinstance(props, dict):
         proposals = props.get("proposals") or props.get("all_proposals") or []
         if not proposals and props.get("devices"):
-            # fabric propose payload
             proposals = []
             for d in props.get("devices") or []:
                 proposals.extend(d.get("proposals") or [])
